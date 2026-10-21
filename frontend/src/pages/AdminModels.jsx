@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Eye, EyeOff, Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, Pencil, Plus, Trash2 } from "lucide-react";
 import { createApiKey, deleteApiKey, listApiKeys, listManagedModels, updateManagedModel } from "../lib/api.js";
 import PageFrame from "../components/layout/PageFrame.jsx";
 import Modal from "../components/Modal.jsx";
@@ -63,12 +63,12 @@ function maskedKey(apiKey) {
   return tail ? `••••${tail}` : "••••";
 }
 
-function Detail({ label, children }) {
+function MetaItem({ label, children, mono = false }) {
   return (
-    <div className="min-w-0">
-      <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{label}</dt>
-      <dd className="mt-1 truncate text-sm text-slate-200">{children}</dd>
-    </div>
+    <span className="inline-flex max-w-full items-center gap-1.5 text-xs text-slate-400">
+      <span className="font-medium uppercase tracking-wide text-[10px] text-slate-500">{label}</span>
+      <span className={`min-w-0 truncate text-slate-200 ${mono ? "font-mono text-[11px]" : ""}`}>{children}</span>
+    </span>
   );
 }
 
@@ -83,7 +83,8 @@ export default function AdminModels() {
   const [keyLabelInput, setKeyLabelInput] = useState("");
   const [keyProvider, setKeyProvider] = useState("openai");
   const [keySecret, setKeySecret] = useState("");
-  const [showNewKey, setShowNewKey] = useState(false);
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [showKeySecret, setShowKeySecret] = useState(false);
   const [keyError, setKeyError] = useState("");
   const [addingKey, setAddingKey] = useState(false);
   const [deletingId, setDeletingId] = useState("");
@@ -147,12 +148,24 @@ export default function AdminModels() {
       setKeys((rows) => [...rows, result.key].sort((left, right) => left.label.localeCompare(right.label)));
       setKeyLabelInput("");
       setKeySecret("");
-      setShowNewKey(false);
+      setKeyProvider("openai");
+      setShowKeySecret(false);
+      setShowAddForm(false);
     } catch (err) {
       setKeyError(err.message || "Could not save this API key.");
     } finally {
       setAddingKey(false);
     }
+  }
+
+  function cancelAddKey() {
+    if (addingKey) return;
+    setKeyLabelInput("");
+    setKeySecret("");
+    setKeyProvider("openai");
+    setShowKeySecret(false);
+    setKeyError("");
+    setShowAddForm(false);
   }
 
   async function removeKey(key) {
@@ -257,10 +270,10 @@ export default function AdminModels() {
 
   return (
     <div className="min-h-full">
-      <PageFrame className="flex flex-col gap-5">
+      <PageFrame className="flex flex-col gap-6">
         <header>
-          <h1 className="text-lg font-semibold text-white">Manage models</h1>
-          <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-500">
+          <h1 className="text-xl font-semibold tracking-tight text-white">Manage models</h1>
+          <p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-400">
             Save API keys once, then choose which key each task uses. A saved prompt replaces the one built into the app. Changes apply on the next request.
           </p>
         </header>
@@ -294,62 +307,128 @@ export default function AdminModels() {
         {loading && <div className="h-48 animate-pulse rounded-2xl border border-white/10 bg-white/[0.04]" />}
 
         {!loading && !error && tab === "keys" && (
-          <div id="models-panel-keys" role="tabpanel" aria-labelledby="models-tab-keys" className="flex flex-col gap-4">
-            <form onSubmit={addKey} className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-              <h2 className="text-sm font-semibold text-white">Add an API key</h2>
-              <p className="mt-1 text-xs text-slate-500">The secret stays hidden in the list until you choose Show.</p>
-              {keyError && (
-                <div className="mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{keyError}</div>
-              )}
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <label className="block text-xs font-medium text-slate-400">
-                  Name
-                  <input className={`${inputClass} mt-1.5`} value={keyLabelInput} onChange={(event) => setKeyLabelInput(event.target.value)} />
-                </label>
-                <label className="block text-xs font-medium text-slate-400">
-                  Provider
-                  <select className={`${inputClass} mt-1.5`} value={keyProvider} onChange={(event) => setKeyProvider(event.target.value)}>
-                    <option value="openai">OpenAI</option>
-                    <option value="cursor">Cursor</option>
-                  </select>
-                </label>
-              </div>
-              <label className="mt-4 block text-xs font-medium text-slate-400">
-                API key
-                <div className="mt-1.5 flex gap-2">
-                  <input
-                    className={`${inputClass} font-mono`}
-                    type={showNewKey ? "text" : "password"}
-                    autoComplete="off"
-                    value={keySecret}
-                    onChange={(event) => setKeySecret(event.target.value)}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNewKey((value) => !value)}
-                    className="shrink-0 rounded-lg border border-slate-800 px-3 text-xs text-slate-300 hover:bg-slate-800"
-                  >
-                    {showNewKey ? "Hide" : "Show"}
-                  </button>
+          <div id="models-panel-keys" role="tabpanel" aria-labelledby="models-tab-keys" className="flex flex-col gap-5">
+            <section className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03]">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6">
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-white">API keys</h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {keys.length === 0 ? "No keys saved yet." : `${keys.length} saved ${keys.length === 1 ? "key" : "keys"} — assign one to each task in the Models tab.`}
+                  </p>
                 </div>
-              </label>
-              <div className="mt-4 flex justify-end">
                 <button
-                  type="submit"
-                  disabled={addingKey}
-                  className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-slate-700"
+                  type="button"
+                  onClick={() => (showAddForm ? cancelAddKey() : setShowAddForm(true))}
+                  aria-expanded={showAddForm}
+                  aria-controls="add-api-key-form"
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
+                    showAddForm
+                      ? "border border-slate-700 text-slate-200 hover:bg-slate-800"
+                      : "bg-indigo-500 text-white shadow-lg shadow-indigo-500/20 hover:bg-indigo-400"
+                  }`}
                 >
-                  {addingKey ? "Saving..." : "Add key"}
+                  {showAddForm ? (
+                    <>
+                      Close
+                      <ChevronDown className="h-4 w-4 rotate-180" />
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="h-4 w-4" />
+                      Add new key
+                    </>
+                  )}
                 </button>
               </div>
-            </form>
+
+              {showAddForm && (
+                <form id="add-api-key-form" onSubmit={addKey} className="border-t border-white/10 bg-slate-950/30 px-5 py-5 sm:px-6">
+                  <h3 className="text-sm font-semibold text-white">Add an API key</h3>
+                  <p className="mt-1 text-xs text-slate-500">The secret stays hidden in the list until you choose Show.</p>
+                  {keyError && (
+                    <div className="mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{keyError}</div>
+                  )}
+                  <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                    <label className="block text-xs font-medium text-slate-400">
+                      Name
+                      <input
+                        className={`${inputClass} mt-1.5`}
+                        value={keyLabelInput}
+                        onChange={(event) => setKeyLabelInput(event.target.value)}
+                        placeholder="e.g. Personal OpenAI"
+                        autoFocus
+                      />
+                    </label>
+                    <label className="block text-xs font-medium text-slate-400">
+                      Provider
+                      <select className={`${inputClass} mt-1.5`} value={keyProvider} onChange={(event) => setKeyProvider(event.target.value)}>
+                        <option value="openai">OpenAI</option>
+                        <option value="cursor">Cursor</option>
+                      </select>
+                    </label>
+                  </div>
+                  <label className="mt-4 block text-xs font-medium text-slate-400">
+                    API key
+                    <div className="mt-1.5 flex gap-2">
+                      <input
+                        className={`${inputClass} font-mono`}
+                        type={showKeySecret ? "text" : "password"}
+                        autoComplete="off"
+                        value={keySecret}
+                        onChange={(event) => setKeySecret(event.target.value)}
+                        placeholder="sk-…"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowKeySecret((value) => !value)}
+                        className="shrink-0 rounded-lg border border-slate-800 px-3 text-xs text-slate-300 transition hover:bg-slate-800"
+                      >
+                        {showKeySecret ? "Hide" : "Show"}
+                      </button>
+                    </div>
+                  </label>
+                  <div className="mt-5 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={cancelAddKey}
+                      disabled={addingKey}
+                      className="rounded-lg px-4 py-2 text-sm text-slate-300 transition hover:bg-slate-800 disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={addingKey}
+                      className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-slate-700"
+                    >
+                      {addingKey ? "Saving..." : "Add key"}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </section>
 
             <section className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03]">
               {keys.length === 0 ? (
-                <p className="px-5 py-8 text-sm text-slate-500">No API keys yet.</p>
+                <div className="flex flex-col items-center gap-3 px-5 py-10 text-center">
+                  <p className="text-sm text-slate-400">No API keys yet.</p>
+                  <p className="-mt-1.5 max-w-sm text-xs leading-5 text-slate-500">Add a key once, then choose it for any task in the Models tab. Without a saved key, tasks use the server key.</p>
+                  {!showAddForm && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAddForm(true)}
+                      aria-expanded={showAddForm}
+                      aria-controls="add-api-key-form"
+                      className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 py-2 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:bg-indigo-400"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Add new key
+                    </button>
+                  )}
+                </div>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="min-w-full text-left text-sm">
+                  <table className="w-full min-w-[34rem] text-left text-sm">
                     <thead>
                       <tr className="border-b border-white/10 text-[11px] uppercase tracking-wide text-slate-500">
                         <th className="px-4 py-3 font-medium sm:px-5">Name</th>
@@ -403,42 +482,55 @@ export default function AdminModels() {
         )}
 
         {!loading && !error && tab === "models" && (
-          <div id="models-panel-models" role="tabpanel" aria-labelledby="models-tab-models" className="flex flex-col gap-8">
+          <div id="models-panel-models" role="tabpanel" aria-labelledby="models-tab-models" className="flex flex-col gap-10">
             {GROUPS.map((group) => {
               const rows = features.filter((feature) => feature.group === group.id);
               if (rows.length === 0) return null;
               return (
-                <section key={group.id}>
-                  <div className="mb-3">
-                    <h2 className="text-sm font-semibold text-white">{group.title}</h2>
-                    <p className="mt-1 text-xs text-slate-500">{group.description}</p>
+                <section key={group.id} aria-labelledby={`models-group-${group.id}`}>
+                  <div className="mb-4 flex flex-wrap items-end justify-between gap-2 px-1">
+                    <div className="min-w-0">
+                      <h2 id={`models-group-${group.id}`} className="text-sm font-semibold text-white">
+                        {group.title}
+                      </h2>
+                      <p className="mt-1 text-xs leading-5 text-slate-500">{group.description}</p>
+                    </div>
+                    <span className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-400">
+                      {rows.length} {rows.length === 1 ? "task" : "tasks"}
+                    </span>
                   </div>
-                  <div className="grid gap-4 lg:grid-cols-2">
+
+                  <div className="divide-y divide-white/5 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03]">
                     {rows.map((feature) => (
-                      <article key={feature.key} className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-                        <div className="flex items-start justify-between gap-3">
+                      <article key={feature.key} className="px-5 py-5 transition hover:bg-white/[0.02] sm:px-6">
+                        <div className="flex items-start justify-between gap-4">
                           <div className="min-w-0">
-                            <h3 className="font-medium text-white">{feature.name}</h3>
-                            <p className="mt-1 text-xs leading-5 text-slate-500">{feature.description}</p>
+                            <h3 className="text-[15px] font-semibold leading-6 text-white">{feature.name}</h3>
+                            <p className="mt-0.5 max-w-2xl text-xs leading-5 text-slate-500">{feature.description}</p>
                           </div>
                           <button
                             type="button"
                             onClick={() => openEdit(feature)}
-                            className="shrink-0 rounded-lg p-2 text-slate-400 transition hover:bg-indigo-500/10 hover:text-indigo-200"
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-700/80 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-indigo-400/40 hover:bg-indigo-500/10 hover:text-indigo-100"
                             aria-label={`Edit ${feature.name}`}
                           >
-                            <Pencil className="h-4 w-4" />
+                            <Pencil className="h-3.5 w-3.5" />
+                            Edit
                           </button>
                         </div>
-                        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
-                          <Detail label="Provider">{providerLabel(feature.provider)}</Detail>
-                          <Detail label="Model">
-                            <span className="font-mono text-xs">{feature.model}</span>
-                          </Detail>
-                          <Detail label="API key">{keyLabel(feature)}</Detail>
-                          <Detail label="Prompt">
+
+                        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/5 pt-3.5">
+                          <MetaItem label="Provider">{providerLabel(feature.provider)}</MetaItem>
+                          <MetaItem label="Model" mono>
+                            {feature.model}
+                          </MetaItem>
+                          <MetaItem label="API key">
+                            <span className="truncate">{keyLabel(feature)}</span>
+                          </MetaItem>
+                          <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
+                            <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500">Prompt</span>
                             <span
-                              className={`rounded-full px-2 py-0.5 text-xs ${
+                              className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                                 feature.promptSource === "database"
                                   ? "bg-indigo-500/15 text-indigo-200"
                                   : "bg-slate-500/15 text-slate-300"
@@ -446,17 +538,25 @@ export default function AdminModels() {
                             >
                               {feature.promptSource === "database" ? "Saved" : "Built-in"}
                             </span>
-                          </Detail>
-                          {feature.usesSampling && (
-                            <>
-                              <Detail label="Fast">{feature.fastMode ? "On" : "Off"}</Detail>
-                              <Detail label="Thinking">{thinkingLabel(feature.reasoningEffort)}</Detail>
-                              <Detail label="Max tokens">
-                                <span className="tabular-nums">{feature.maxTokens != null ? feature.maxTokens : "—"}</span>
-                              </Detail>
-                            </>
-                          )}
-                        </dl>
+                          </span>
+                        </div>
+
+                        {feature.usesSampling && (
+                          <p className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+                            <span>
+                              Fast <span className="text-slate-300">{feature.fastMode ? "On" : "Off"}</span>
+                            </span>
+                            <span aria-hidden="true" className="text-slate-700">·</span>
+                            <span>
+                              Thinking <span className="text-slate-300">{thinkingLabel(feature.reasoningEffort)}</span>
+                            </span>
+                            <span aria-hidden="true" className="text-slate-700">·</span>
+                            <span>
+                              Max tokens{" "}
+                              <span className="tabular-nums text-slate-300">{feature.maxTokens != null ? feature.maxTokens : "Model default"}</span>
+                            </span>
+                          </p>
+                        )}
                       </article>
                     ))}
                   </div>
