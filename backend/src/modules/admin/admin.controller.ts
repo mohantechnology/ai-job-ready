@@ -9,6 +9,7 @@ import { listProgressRanges, resolveProgressRange } from "../../utils/progressRa
 import { findUserByEmail, findUserById } from "../../repositories/user.repository";
 import { deleteAdminUser, getAdminStats, getAdminUserDetails, listAdminUsers, updateAdminUser } from "../../repositories/admin.repository";
 import {
+  getAdminUsageSummary,
   getUsageByFeature,
   getUsageByModel,
   getUsageDaily,
@@ -205,6 +206,37 @@ export class AdminController {
   @Delete("api-keys/:id")
   async removeApiKey(@Param("id") id: string) {
     return deleteManagedApiKey(id);
+  }
+
+  // Global (all-users) usage for Manage models; reusable by the Admin
+  // Dashboard visualizer. Filters: range/from/to plus apiKeyId ("server"
+  // for the env key), feature (task), model, provider — all optional.
+  @Get("models/usage")
+  async modelUsage(@Query() query: Record<string, unknown>) {
+    const { range, start, end } = resolveRange(query);
+    const apiKeyId = typeof query.apiKeyId === "string" && query.apiKeyId ? query.apiKeyId : null;
+    if (apiKeyId && apiKeyId !== "server" && !UUID_RE.test(apiKeyId)) {
+      throw new ApiError(400, "apiKeyId must be a valid key id or 'server'");
+    }
+    const feature = typeof query.feature === "string" && query.feature ? query.feature : null;
+    const model = typeof query.model === "string" && query.model ? query.model : null;
+    const providerRaw = typeof query.provider === "string" ? query.provider.toLowerCase() : "";
+    if (providerRaw && providerRaw !== "openai" && providerRaw !== "cursor") {
+      throw new ApiError(400, "provider must be openai or cursor");
+    }
+    const summary = await getAdminUsageSummary(start, end, {
+      apiKeyId,
+      feature,
+      model,
+      provider: providerRaw || null,
+    });
+    return {
+      range,
+      rangeStart: start ? start.toISOString() : null,
+      rangeEnd: end ? end.toISOString() : null,
+      filters: { apiKeyId, feature, model, provider: providerRaw || null },
+      ...summary,
+    };
   }
 
   @Get("models")

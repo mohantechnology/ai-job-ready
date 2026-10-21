@@ -108,6 +108,7 @@ export async function fillFormFields(pageHtml, profile, meta, options: any = {})
     userId: options.userId,
     provider: "openai" as const,
     apiKeyProvider: "openai" as const,
+    apiKeyId: cfg.apiKeyId,
     model: cfg.model,
     feature: "form_fill",
     serviceTier: cfg.fastMode ? "fast" : null,

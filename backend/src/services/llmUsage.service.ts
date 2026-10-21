@@ -1,6 +1,7 @@
 import { env } from "../config/env";
 import { ApiError } from "../common/errors/api-error";
 import { query } from "../database/pool";
+import { resolveLlmFeature } from "../llm/llmConfig.store";
 
 const FEATURES = new Set([
   "form_fill",
@@ -27,6 +28,8 @@ export type LlmUsageInput = {
   userId?: string | null;
   provider: LlmProvider;
   apiKeyProvider: ApiKeyProvider;
+  /** Saved llm_api_keys id that served the call; null/undefined = server key. */
+  apiKeyId?: string | null;
   model?: string | null;
   feature: string;
   status: LlmUsageStatus;
@@ -126,16 +129,17 @@ export async function recordLlmUsage(input: LlmUsageInput) {
   if (!PROVIDERS.has(input.provider) || !API_KEY_PROVIDERS.has(input.apiKeyProvider)) return;
   if (!FEATURES.has(input.feature) || !STATUSES.has(input.status)) return;
 
+  const apiKeyId = typeof input.apiKeyId === "string" && UUID_RE.test(input.apiKeyId) ? input.apiKeyId : null;
   const tokens = normalizeTokenUsage(input.usage);
   try {
     await query(
       `INSERT INTO llm_usage_events (
-         user_id, provider, api_key_provider, model, feature, status, service_tier,
+         user_id, provider, api_key_provider, api_key_id, model, feature, status, service_tier,
          input_tokens, cached_input_tokens, output_tokens, reasoning_tokens,
          audio_input_tokens, audio_output_tokens, total_tokens,
          duration_ms, ttfb_ms, error_message, meta
        ) VALUES (
-         $1, $2, $3, $4, $5, $6, $7,
+         $1, $2, $3, $19, $4, $5, $6, $7,
          $8, $9, $10, $11,
          $12, $13, $14,
          $15, $16, $17, $18::jsonb
@@ -159,6 +163,7 @@ export async function recordLlmUsage(input: LlmUsageInput) {
         optionalMs(input.ttfbMs),
         clipText(input.errorMessage, 500),
         JSON.stringify(safeMeta(input.meta)),
+        apiKeyId,
       ]
     );
   } catch (err) {
@@ -202,10 +207,12 @@ export async function recordRealtimeUsage(userId: string, body: any) {
   const interviewId =
     typeof body.interviewId === "string" && UUID_RE.test(body.interviewId) ? body.interviewId : null;
 
+  const cfg = await resolveLlmFeature("realtime_interview", "").catch(() => null);
   await recordLlmUsage({
     userId,
     provider: "openai",
     apiKeyProvider: "openai",
+    apiKeyId: cfg?.apiKeyId || null,
     model,
     feature: "realtime_interview",
     status,

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, Eye, EyeOff, Pencil, Plus, Trash2 } from "lucide-react";
+import { BarChart3, ChevronDown, Eye, EyeOff, Pencil, Plus, Trash2 } from "lucide-react";
 import { createApiKey, deleteApiKey, listApiKeys, listManagedModels, updateManagedModel } from "../lib/api.js";
 import PageFrame from "../components/layout/PageFrame.jsx";
 import Modal from "../components/Modal.jsx";
+import AdminUsageModal from "../components/usage/AdminUsageModal.jsx";
 
 const inputClass =
   "w-full rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-400";
@@ -63,12 +64,17 @@ function maskedKey(apiKey) {
   return tail ? `••••${tail}` : "••••";
 }
 
-function MetaItem({ label, children, mono = false }) {
+function Field({ label, children, mono = false }) {
   return (
-    <span className="inline-flex max-w-full items-center gap-1.5 text-xs text-slate-400">
-      <span className="font-medium uppercase tracking-wide text-[10px] text-slate-500">{label}</span>
-      <span className={`min-w-0 truncate text-slate-200 ${mono ? "font-mono text-[11px]" : ""}`}>{children}</span>
-    </span>
+    <div className="min-w-0 bg-[#0b1220] px-4 py-3.5">
+      <dt className="text-[10px] font-medium uppercase tracking-wider text-slate-500">{label}</dt>
+      <dd
+        className={`mt-1 text-sm text-slate-100 ${mono ? "break-all font-mono text-xs leading-5" : "truncate"}`}
+        title={typeof children === "string" ? children : undefined}
+      >
+        {children}
+      </dd>
+    </div>
   );
 }
 
@@ -89,6 +95,7 @@ export default function AdminModels() {
   const [addingKey, setAddingKey] = useState(false);
   const [deletingId, setDeletingId] = useState("");
 
+  const [usageFor, setUsageFor] = useState(null);
   const [editing, setEditing] = useState(null);
   const [name, setName] = useState("");
   const [provider, setProvider] = useState("openai");
@@ -450,7 +457,16 @@ export default function AdminModels() {
                               <span className="break-all">{visible ? key.apiKey : key.apiKeyHint || maskedKey(key.apiKey)}</span>
                             </td>
                             <td className="px-4 py-3 sm:px-5">
-                              <div className="flex justify-end gap-1">
+                              <div className="flex items-center justify-end gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setUsageFor({ kind: "key", key })}
+                                  className="mr-1 inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-indigo-400/40 hover:bg-indigo-500/10 hover:text-indigo-100"
+                                  aria-label={`Token usage for ${key.label}`}
+                                >
+                                  <BarChart3 className="h-3.5 w-3.5" />
+                                  Usage
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => toggleReveal(key.id)}
@@ -500,37 +516,48 @@ export default function AdminModels() {
                     </span>
                   </div>
 
-                  <div className="divide-y divide-white/5 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03]">
+                  <div className="flex flex-col gap-4">
                     {rows.map((feature) => (
-                      <article key={feature.key} className="px-5 py-5 transition hover:bg-white/[0.02] sm:px-6">
-                        <div className="flex items-start justify-between gap-4">
+                      <article
+                        key={feature.key}
+                        className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 transition hover:border-white/15 sm:p-6"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="min-w-0">
                             <h3 className="text-[15px] font-semibold leading-6 text-white">{feature.name}</h3>
                             <p className="mt-0.5 max-w-2xl text-xs leading-5 text-slate-500">{feature.description}</p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => openEdit(feature)}
-                            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-700/80 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-indigo-400/40 hover:bg-indigo-500/10 hover:text-indigo-100"
-                            aria-label={`Edit ${feature.name}`}
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                            Edit
-                          </button>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setUsageFor({ kind: "feature", feature })}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-indigo-400/40 hover:bg-indigo-500/10 hover:text-indigo-100"
+                              aria-label={`Token usage for ${feature.name}`}
+                            >
+                              <BarChart3 className="h-3.5 w-3.5" />
+                              Usage
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEdit(feature)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-indigo-400/40 hover:bg-indigo-500/10 hover:text-indigo-100"
+                              aria-label={`Edit ${feature.name}`}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              Edit
+                            </button>
+                          </div>
                         </div>
 
-                        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/5 pt-3.5">
-                          <MetaItem label="Provider">{providerLabel(feature.provider)}</MetaItem>
-                          <MetaItem label="Model" mono>
+                        <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-white/5 bg-white/5 lg:grid-cols-4">
+                          <Field label="Provider">{providerLabel(feature.provider)}</Field>
+                          <Field label="Model" mono>
                             {feature.model}
-                          </MetaItem>
-                          <MetaItem label="API key">
-                            <span className="truncate">{keyLabel(feature)}</span>
-                          </MetaItem>
-                          <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
-                            <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500">Prompt</span>
+                          </Field>
+                          <Field label="API key">{keyLabel(feature)}</Field>
+                          <Field label="Prompt">
                             <span
-                              className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                              className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${
                                 feature.promptSource === "database"
                                   ? "bg-indigo-500/15 text-indigo-200"
                                   : "bg-slate-500/15 text-slate-300"
@@ -538,25 +565,17 @@ export default function AdminModels() {
                             >
                               {feature.promptSource === "database" ? "Saved" : "Built-in"}
                             </span>
-                          </span>
-                        </div>
-
-                        {feature.usesSampling && (
-                          <p className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
-                            <span>
-                              Fast <span className="text-slate-300">{feature.fastMode ? "On" : "Off"}</span>
-                            </span>
-                            <span aria-hidden="true" className="text-slate-700">·</span>
-                            <span>
-                              Thinking <span className="text-slate-300">{thinkingLabel(feature.reasoningEffort)}</span>
-                            </span>
-                            <span aria-hidden="true" className="text-slate-700">·</span>
-                            <span>
-                              Max tokens{" "}
-                              <span className="tabular-nums text-slate-300">{feature.maxTokens != null ? feature.maxTokens : "Model default"}</span>
-                            </span>
-                          </p>
-                        )}
+                          </Field>
+                          {feature.usesSampling && (
+                            <>
+                              <Field label="Fast mode">{feature.fastMode ? "On" : "Off"}</Field>
+                              <Field label="Thinking">{thinkingLabel(feature.reasoningEffort)}</Field>
+                              <Field label="Max tokens">
+                                <span className="tabular-nums">{feature.maxTokens != null ? feature.maxTokens : "Model default"}</span>
+                              </Field>
+                            </>
+                          )}
+                        </dl>
                       </article>
                     ))}
                   </div>
@@ -566,6 +585,24 @@ export default function AdminModels() {
           </div>
         )}
       </PageFrame>
+
+      {usageFor?.kind === "key" && (
+        <AdminUsageModal
+          title={`Usage — ${usageFor.key.label}`}
+          subtitle={`${providerLabel(usageFor.key.provider)} key ${usageFor.key.apiKeyHint || maskedKey(usageFor.key.apiKey)}. Across all users.`}
+          filters={{ apiKeyId: usageFor.key.id }}
+          onClose={() => setUsageFor(null)}
+        />
+      )}
+
+      {usageFor?.kind === "feature" && (
+        <AdminUsageModal
+          title={`Usage — ${usageFor.feature.name}`}
+          subtitle={`${usageFor.feature.description} Across all users.`}
+          filters={{ feature: usageFor.feature.key }}
+          onClose={() => setUsageFor(null)}
+        />
+      )}
 
       {editing && (
         <Modal title={`Edit ${editing.defaultName}`} onClose={closeEdit} wide>

@@ -152,6 +152,153 @@ export async function listUsageEvents(userId, start, end, limit, offset, options
   return result.rows.map((row) => mapEvent(row, includeApiKeyProvider));
 }
 
+// ---------------------------------------------------------------------------
+// Global (all-users) admin usage — used by Manage models today and reusable
+// by the Admin Dashboard usage visualizer later. Filters are optional and
+// composable: time range plus apiKeyId ("server" = server/env key, i.e.
+// api_key_id IS NULL), feature (task), model, and provider.
+// ---------------------------------------------------------------------------
+
+export type AdminUsageFilters = {
+  apiKeyId?: string | null;
+  feature?: string | null;
+  model?: string | null;
+  provider?: string | null;
+};
+
+function adminUsageWhere(start, end, filters: AdminUsageFilters = {}) {
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+  const add = (clause: string, value: unknown) => {
+    params.push(value);
+    clauses.push(clause.replace("?", `$${params.length}`));
+  };
+  if (start) add("created_at >= ?", start.toISOString());
+  if (end) add("created_at < ?", end.toISOString());
+  if (filters.apiKeyId === "server") clauses.push("api_key_id IS NULL");
+  else if (filters.apiKeyId) add("api_key_id = ?::uuid", filters.apiKeyId);
+  if (filters.feature) add("feature = ?", filters.feature);
+  if (filters.model) add("model = ?", filters.model);
+  if (filters.provider) add("provider = ?", filters.provider);
+  return { where: clauses.length ? clauses.join(" AND ") : "TRUE", params };
+}
+
+const TOKEN_SUMS = `
+  COUNT(*)::int AS requests,
+  COUNT(*) FILTER (WHERE status = 'success')::int AS succeeded,
+  COUNT(*) FILTER (WHERE status = 'failed')::int AS failed,
+  COUNT(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
+  COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
+  COALESCE(SUM(input_tokens), 0)::bigint AS input_tokens,
+  COALESCE(SUM(cached_input_tokens), 0)::bigint AS cached_input_tokens,
+  COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens,
+  COALESCE(SUM(reasoning_tokens), 0)::bigint AS reasoning_tokens,
+  COALESCE(SUM(audio_input_tokens), 0)::bigint AS audio_input_tokens,
+  COALESCE(SUM(audio_output_tokens), 0)::bigint AS audio_output_tokens
+`;
+
+function mapTotals(row: any = {}) {
+  return {
+    requests: row.requests || 0,
+    succeeded: row.succeeded || 0,
+    failed: row.failed || 0,
+    cancelled: row.cancelled || 0,
+    totalTokens: asNumber(row.total_tokens),
+    inputTokens: asNumber(row.input_tokens),
+    cachedInputTokens: asNumber(row.cached_input_tokens),
+    outputTokens: asNumber(row.output_tokens),
+    reasoningTokens: asNumber(row.reasoning_tokens),
+    audioInputTokens: asNumber(row.audio_input_tokens),
+    audioOutputTokens: asNumber(row.audio_output_tokens),
+  };
+}
+
+export async function getAdminUsageSummary(start, end, filters: AdminUsageFilters = {}) {
+  const { where, params } = adminUsageWhere(start, end, filters);
+
+  const [totalsResult, byModelResult, byFeatureResult, byApiKeyResult, dailyResult] = await Promise.all([
+    query(`SELECT ${TOKEN_SUMS} FROM llm_usage_events WHERE ${where}`, params),
+    query(
+      `SELECT model,
+         COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
+         COALESCE(SUM(input_tokens), 0)::bigint AS input_tokens,
+         COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens,
+         COUNT(*)::int AS requests
+       FROM llm_usage_events WHERE ${where}
+       GROUP BY model ORDER BY SUM(total_tokens) DESC, model ASC`,
+      params
+    ),
+    query(
+      `SELECT feature,
+         COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
+         COALESCE(SUM(input_tokens), 0)::bigint AS input_tokens,
+         COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens,
+         COUNT(*)::int AS requests
+       FROM llm_usage_events WHERE ${where}
+       GROUP BY feature ORDER BY SUM(total_tokens) DESC, feature ASC`,
+      params
+    ),
+    query(
+      `SELECT e.api_key_id,
+         k.label AS key_label,
+         COALESCE(k.provider, e.api_key_provider) AS key_provider,
+         COALESCE(SUM(e.total_tokens), 0)::bigint AS total_tokens,
+         COALESCE(SUM(e.input_tokens), 0)::bigint AS input_tokens,
+         COALESCE(SUM(e.output_tokens), 0)::bigint AS output_tokens,
+         COUNT(*)::int AS requests
+       FROM llm_usage_events e
+       LEFT JOIN llm_api_keys k ON k.id = e.api_key_id
+       WHERE ${where.replaceAll("created_at", "e.created_at").replaceAll("api_key_id", "e.api_key_id").replaceAll("feature =", "e.feature =").replaceAll("model =", "e.model =").replaceAll("provider =", "e.provider =")}
+       GROUP BY e.api_key_id, k.label, COALESCE(k.provider, e.api_key_provider)
+       ORDER BY SUM(e.total_tokens) DESC`,
+      params
+    ),
+    query(
+      `SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,
+         model, feature,
+         COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
+         COUNT(*)::int AS requests
+       FROM llm_usage_events WHERE ${where}
+       GROUP BY 1, 2, 3 ORDER BY 1 ASC`,
+      params
+    ),
+  ]);
+
+  return {
+    totals: mapTotals(totalsResult.rows[0]),
+    byModel: byModelResult.rows.map((row) => ({
+      model: row.model || "Unknown",
+      totalTokens: asNumber(row.total_tokens),
+      inputTokens: asNumber(row.input_tokens),
+      outputTokens: asNumber(row.output_tokens),
+      requests: row.requests || 0,
+    })),
+    byFeature: byFeatureResult.rows.map((row) => ({
+      feature: row.feature,
+      totalTokens: asNumber(row.total_tokens),
+      inputTokens: asNumber(row.input_tokens),
+      outputTokens: asNumber(row.output_tokens),
+      requests: row.requests || 0,
+    })),
+    byApiKey: byApiKeyResult.rows.map((row) => ({
+      apiKeyId: row.api_key_id || null,
+      label: row.api_key_id ? row.key_label || "Deleted key" : "Server key",
+      provider: row.key_provider || null,
+      totalTokens: asNumber(row.total_tokens),
+      inputTokens: asNumber(row.input_tokens),
+      outputTokens: asNumber(row.output_tokens),
+      requests: row.requests || 0,
+    })),
+    daily: dailyResult.rows.map((row) => ({
+      date: row.day,
+      model: row.model || "Unknown",
+      feature: row.feature,
+      totalTokens: asNumber(row.total_tokens),
+      requests: row.requests || 0,
+    })),
+  };
+}
+
 const CSV_HEADERS = [
   "Date (UTC)",
   "Feature",

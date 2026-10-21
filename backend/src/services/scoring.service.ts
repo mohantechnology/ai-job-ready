@@ -75,6 +75,7 @@ export async function generateInterviewSummary(interview, questions = []) {
     userId: interview.userId,
     provider: cfg.provider,
     apiKeyProvider: cfg.provider,
+    apiKeyId: cfg.apiKeyId,
     model: cfg.model,
     feature: "interview_grading",
     meta: interview.id ? { interviewId: interview.id } : null,

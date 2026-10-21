@@ -22,6 +22,8 @@ export type ResolvedLlmFeature = {
   provider: LlmProviderName;
   model: string;
   apiKey: string;
+  /** Saved llm_api_keys row that served this call, or null for the server key. */
+  apiKeyId: string | null;
   apiKeySource: "database" | "environment" | "missing";
   systemPrompt: string;
   promptSource: "database" | "default";
@@ -176,6 +178,7 @@ export async function resolveLlmFeature(featureKey: string, defaultPrompt: strin
     provider,
     model,
     apiKey,
+    apiKeyId: savedKey ? linked?.id || null : null,
     apiKeySource: savedKey ? "database" : apiKey ? "environment" : "missing",
     systemPrompt: customPrompt || defaultPrompt,
     promptSource: customPrompt ? "database" : "default",

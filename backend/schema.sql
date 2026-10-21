@@ -347,6 +347,8 @@ CREATE TABLE IF NOT EXISTS llm_usage_events (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   provider TEXT NOT NULL CHECK (provider IN ('openai', 'cursor')),
   api_key_provider TEXT NOT NULL CHECK (api_key_provider IN ('openai', 'cursor', 'other')),
+  -- FK to llm_api_keys is added below, after that table is created.
+  api_key_id UUID,
   model TEXT NOT NULL DEFAULT '',
   feature TEXT NOT NULL CHECK (feature IN (
     'form_fill',
@@ -376,6 +378,23 @@ CREATE TABLE IF NOT EXISTS llm_usage_events (
 CREATE INDEX IF NOT EXISTS idx_llm_usage_events_user_created
   ON llm_usage_events (user_id, created_at DESC);
 
+-- Which saved key (llm_api_keys) served a call. NULL means the server
+-- environment key (or usage recorded before per-key tracking existed).
+-- Added for the admin Manage models / Dashboard usage visualizers,
+-- which filter and group by key, task (feature), model, and time range.
+-- The column is added here; its FK is added after llm_api_keys exists.
+ALTER TABLE llm_usage_events
+  ADD COLUMN IF NOT EXISTS api_key_id UUID;
+
+CREATE INDEX IF NOT EXISTS idx_llm_usage_events_api_key_created
+  ON llm_usage_events (api_key_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_llm_usage_events_feature_created
+  ON llm_usage_events (feature, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_llm_usage_events_model_created
+  ON llm_usage_events (model, created_at DESC);
+
 -- ============================================================
 -- llm_api_keys
 -- Named keys chosen from Manage models. A feature points at one row.
@@ -395,6 +414,18 @@ DROP TRIGGER IF EXISTS llm_api_keys_set_updated_at ON llm_api_keys;
 CREATE TRIGGER llm_api_keys_set_updated_at
 BEFORE UPDATE ON llm_api_keys
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- Now that llm_api_keys exists, link usage events to the saved key used.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'llm_usage_events_api_key_id_fkey'
+  ) THEN
+    ALTER TABLE llm_usage_events
+      ADD CONSTRAINT llm_usage_events_api_key_id_fkey
+      FOREIGN KEY (api_key_id) REFERENCES llm_api_keys(id) ON DELETE SET NULL;
+  END IF;
+END $$;
 
 -- ============================================================
 -- llm_feature_settings

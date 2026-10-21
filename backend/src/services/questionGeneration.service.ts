@@ -64,6 +64,7 @@ export async function generateInterviewQuestions({
     userId,
     provider: cfg.provider,
     apiKeyProvider: cfg.provider,
+    apiKeyId: cfg.apiKeyId,
     model: cfg.model,
     feature: "question_generation",
   };

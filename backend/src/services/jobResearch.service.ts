@@ -159,6 +159,7 @@ function researchTrack(job, userId, cfg) {
     userId,
     provider: "openai" as const,
     apiKeyProvider: "openai" as const,
+    apiKeyId: cfg.apiKeyId,
     model: cfg.model,
     feature: "job_research",
     meta: job?.id ? { appliedJobId: job.id } : null,

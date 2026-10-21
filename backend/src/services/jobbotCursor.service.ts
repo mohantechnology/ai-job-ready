@@ -196,6 +196,7 @@ export async function fillFormFields(pageHtml, profile, meta, options: any = {})
     userId: options.userId,
     provider: "cursor" as const,
     apiKeyProvider: "cursor" as const,
+    apiKeyId: cfg.apiKeyId,
     feature: "form_fill",
     model: modelId,
   };

@@ -240,6 +240,17 @@ export function listManagedModels() {
   return request("/admin/models");
 }
 
+// Global admin token usage (all users). Reusable by Manage models and the
+// Admin Dashboard visualizer. filters: { apiKeyId | "server", feature, model, provider }
+export function getAdminModelUsage(rangeOrOptions = "this_month", filters = {}) {
+  const params = rangeQuery(rangeOrOptions);
+  if (filters.apiKeyId) params.set("apiKeyId", filters.apiKeyId);
+  if (filters.feature) params.set("feature", filters.feature);
+  if (filters.model) params.set("model", filters.model);
+  if (filters.provider) params.set("provider", filters.provider);
+  return request(`/admin/models/usage?${params}`);
+}
+
 export function updateManagedModel(featureKey, payload) {
   return request(`/admin/models/${featureKey}`, {
     method: "PATCH",
