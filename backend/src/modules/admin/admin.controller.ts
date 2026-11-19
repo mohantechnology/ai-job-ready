@@ -10,6 +10,7 @@ import { findUserByEmail, findUserById } from "../../repositories/user.repositor
 import { deleteAdminUser, getAdminStats, getAdminUserDetails, listAdminUsers, updateAdminUser } from "../../repositories/admin.repository";
 import {
   getAdminUsageSummary,
+  getAdminUsageTotals,
   getUsageByFeature,
   getUsageByModel,
   getUsageDaily,
@@ -103,8 +104,32 @@ export class AdminController {
   }
 
   @Get("stats")
-  async stats() {
-    return getAdminStats();
+  async stats(@Query() query: Record<string, unknown>) {
+    const { range, start, end } = resolveRange(query);
+    const hasPrevious = Boolean(start && end);
+    const prevEnd = hasPrevious ? start : null;
+    const prevStart = hasPrevious ? new Date(start!.getTime() - (end!.getTime() - start!.getTime())) : null;
+    const [stats, usage, previousTotals] = await Promise.all([
+      getAdminStats(start, end, prevStart, prevEnd),
+      getAdminUsageSummary(start, end, {}),
+      hasPrevious ? getAdminUsageTotals(prevStart, prevEnd) : Promise.resolve(null),
+    ]);
+    return {
+      range,
+      rangeStart: start ? start.toISOString() : null,
+      rangeEnd: end ? end.toISOString() : null,
+      previousRangeStart: prevStart ? prevStart.toISOString() : null,
+      previousRangeEnd: prevEnd ? prevEnd.toISOString() : null,
+      ...stats,
+      tokens: {
+        totals: usage.totals,
+        previousTotals,
+        byModel: usage.byModel,
+        byFeature: usage.byFeature,
+        byApiKey: usage.byApiKey,
+        daily: usage.daily,
+      },
+    };
   }
 
   @Get("users")

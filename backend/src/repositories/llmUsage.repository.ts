@@ -213,6 +213,12 @@ function mapTotals(row: any = {}) {
   };
 }
 
+export async function getAdminUsageTotals(start, end) {
+  const { where, params } = adminUsageWhere(start, end, {});
+  const result = await query(`SELECT ${TOKEN_SUMS} FROM llm_usage_events WHERE ${where}`, params);
+  return mapTotals(result.rows[0]);
+}
+
 export async function getAdminUsageSummary(start, end, filters: AdminUsageFilters = {}) {
   const { where, params } = adminUsageWhere(start, end, filters);
 

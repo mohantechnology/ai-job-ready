@@ -18,43 +18,163 @@ function count(value) {
   return Number(value) || 0;
 }
 
-export async function getAdminStats() {
+type RangeStart = Date | null;
+type RangeEnd = Date | null;
+
+const IN_RANGE = (column: string) => `($1::timestamptz IS NULL OR ${column} >= $1) AND ($2::timestamptz IS NULL OR ${column} < $2)`;
+
+async function summaryFor(start: RangeStart, end: RangeEnd) {
+  const params = [start ? start.toISOString() : null, end ? end.toISOString() : null];
   const result = await query(
     `SELECT
-       (SELECT COUNT(*)::int FROM users) AS total_users,
-       (SELECT COUNT(*)::int FROM users WHERE created_at >= now() - interval '7 days') AS new_users_7d,
+       (SELECT COUNT(*)::int FROM users WHERE ($2::timestamptz IS NULL OR created_at < $2)) AS total_users,
+       (SELECT COUNT(*)::int FROM users WHERE ${IN_RANGE("created_at")}) AS new_users,
        (SELECT COUNT(DISTINCT user_id)::int FROM (
           SELECT user_id FROM interviews
-          WHERE created_at >= now() - interval '7 days'
-             OR started_at >= now() - interval '7 days'
-             OR completed_at >= now() - interval '7 days'
+          WHERE ${IN_RANGE("created_at")} OR ${IN_RANGE("started_at")} OR ${IN_RANGE("completed_at")}
           UNION
           SELECT user_id FROM applied_jobs
-          WHERE created_at >= now() - interval '7 days'
-       ) active_7d) AS active_users_7d,
-       (SELECT COUNT(DISTINCT user_id)::int FROM (
-          SELECT user_id FROM interviews
-          WHERE created_at >= now() - interval '30 days'
-             OR started_at >= now() - interval '30 days'
-             OR completed_at >= now() - interval '30 days'
-          UNION
-          SELECT user_id FROM applied_jobs
-          WHERE created_at >= now() - interval '30 days'
-       ) active_30d) AS active_users_30d,
-       (SELECT COUNT(*)::int FROM interviews
-        WHERE started_at IS NOT NULL OR status IN ('in_progress', 'completed')) AS interviews_started,
-       (SELECT COUNT(*)::int FROM interviews WHERE status = 'completed') AS interviews_completed,
-       (SELECT COUNT(*)::int FROM applied_jobs) AS applied_jobs`
+          WHERE ${IN_RANGE("created_at")}
+       ) active) AS active_users,
+       (SELECT COUNT(*)::int FROM interviews WHERE ${IN_RANGE("started_at")}) AS interviews_started,
+       (SELECT COUNT(*)::int FROM interviews WHERE ${IN_RANGE("completed_at")}) AS interviews_completed,
+       (SELECT COUNT(*)::int FROM applied_jobs WHERE ${IN_RANGE("created_at")}) AS applied_jobs`,
+    params
   );
   const row = result.rows[0] || {};
   return {
     totalUsers: count(row.total_users),
-    newUsers7d: count(row.new_users_7d),
-    activeUsers7d: count(row.active_users_7d),
-    activeUsers30d: count(row.active_users_30d),
+    newUsers: count(row.new_users),
+    activeUsers: count(row.active_users),
     interviewsStarted: count(row.interviews_started),
     interviewsCompleted: count(row.interviews_completed),
     appliedJobs: count(row.applied_jobs),
+  };
+}
+
+function bucketKey(date: Date) {
+  return date.toISOString().slice(0, 10);
+}
+
+export async function getAdminStats(start: RangeStart = null, end: RangeEnd = null, prevStart: RangeStart = null, prevEnd: RangeEnd = null) {
+  const params = [start ? start.toISOString() : null, end ? end.toISOString() : null];
+
+  // Effective window for the series: for All time start at the earliest activity.
+  let effectiveStart = start;
+  if (!effectiveStart) {
+    const earliest = await query(
+      `SELECT LEAST(
+         (SELECT MIN(created_at) FROM users),
+         (SELECT MIN(created_at) FROM interviews),
+         (SELECT MIN(created_at) FROM applied_jobs)
+       ) AS earliest`
+    );
+    effectiveStart = earliest.rows[0]?.earliest ? new Date(earliest.rows[0].earliest) : new Date();
+  }
+  const effectiveEnd = end || new Date();
+  const spanDays = Math.max(1, (effectiveEnd.getTime() - effectiveStart.getTime()) / 86400000);
+  const bucket = spanDays > 120 ? "week" : "day";
+  const trunc = bucket === "week" ? "week" : "day";
+
+  const [summary, previous, newUsersSeries, activeSeries, interviewSeries, jobSeries, interviewStatus, jobStatus] = await Promise.all([
+    summaryFor(start, end),
+    prevStart || prevEnd ? summaryFor(prevStart, prevEnd) : Promise.resolve(null),
+    query(
+      `SELECT to_char(date_trunc('${trunc}', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS bucket, COUNT(*)::int AS value
+       FROM users WHERE ${IN_RANGE("created_at")} GROUP BY 1`,
+      params
+    ),
+    query(
+      `SELECT bucket, COUNT(DISTINCT user_id)::int AS value FROM (
+         SELECT to_char(date_trunc('${trunc}', ts AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS bucket, user_id
+         FROM (
+           SELECT created_at AS ts, user_id FROM interviews
+           UNION ALL SELECT started_at, user_id FROM interviews WHERE started_at IS NOT NULL
+           UNION ALL SELECT completed_at, user_id FROM interviews WHERE completed_at IS NOT NULL
+           UNION ALL SELECT created_at, user_id FROM applied_jobs
+         ) events
+         WHERE ($1::timestamptz IS NULL OR ts >= $1) AND ($2::timestamptz IS NULL OR ts < $2)
+       ) bucketed GROUP BY 1`,
+      params
+    ),
+    query(
+      `SELECT
+         to_char(date_trunc('${trunc}', started_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS bucket,
+         COUNT(*)::int AS started,
+         0::int AS completed
+       FROM interviews WHERE started_at IS NOT NULL AND ${IN_RANGE("started_at")} GROUP BY 1
+       UNION ALL
+       SELECT
+         to_char(date_trunc('${trunc}', completed_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS bucket,
+         0::int AS started,
+         COUNT(*)::int AS completed
+       FROM interviews WHERE completed_at IS NOT NULL AND ${IN_RANGE("completed_at")} GROUP BY 1`,
+      params
+    ),
+    query(
+      `SELECT to_char(date_trunc('${trunc}', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS bucket, COUNT(*)::int AS value
+       FROM applied_jobs WHERE ${IN_RANGE("created_at")} GROUP BY 1`,
+      params
+    ),
+    query(
+      `SELECT status, COUNT(*)::int AS value FROM interviews WHERE ${IN_RANGE("created_at")} GROUP BY status`,
+      params
+    ),
+    query(
+      `SELECT status, COUNT(*)::int AS value FROM applied_jobs WHERE ${IN_RANGE("created_at")} GROUP BY status`,
+      params
+    ),
+  ]);
+
+  const byBucket = new Map<string, any>();
+  const bucketStart = new Date(Date.UTC(effectiveStart.getUTCFullYear(), effectiveStart.getUTCMonth(), effectiveStart.getUTCDate()));
+  if (bucket === "week") {
+    const day = bucketStart.getUTCDay();
+    bucketStart.setUTCDate(bucketStart.getUTCDate() - (day === 0 ? 6 : day - 1));
+  }
+  const lastBucket = new Date(Date.UTC(effectiveEnd.getUTCFullYear(), effectiveEnd.getUTCMonth(), effectiveEnd.getUTCDate()));
+  if (bucket === "week") {
+    const day = lastBucket.getUTCDay();
+    lastBucket.setUTCDate(lastBucket.getUTCDate() - (day === 0 ? 6 : day - 1));
+  }
+  for (let cursor = new Date(bucketStart); cursor <= lastBucket; cursor.setUTCDate(cursor.getUTCDate() + (bucket === "week" ? 7 : 1))) {
+    const key = bucketKey(cursor);
+    byBucket.set(key, { date: key, newUsers: 0, activeUsers: 0, interviewsStarted: 0, interviewsCompleted: 0, appliedJobs: 0 });
+  }
+  // If effective end is exactly a bucket start (e.g. range end at midnight), ensure at least one bucket.
+  if (!byBucket.size) {
+    const key = bucketKey(bucketStart);
+    byBucket.set(key, { date: key, newUsers: 0, activeUsers: 0, interviewsStarted: 0, interviewsCompleted: 0, appliedJobs: 0 });
+  }
+  const apply = (rows: any[], field: string, valueField = "value") => {
+    for (const row of rows) {
+      const point = byBucket.get(row.bucket);
+      if (point) point[field] += count(row[valueField]);
+    }
+  };
+  apply(newUsersSeries.rows, "newUsers");
+  apply(activeSeries.rows, "activeUsers");
+  apply(jobSeries.rows, "appliedJobs");
+  for (const row of interviewSeries.rows) {
+    const point = byBucket.get(row.bucket);
+    if (point) {
+      point.interviewsStarted += count(row.started);
+      point.interviewsCompleted += count(row.completed);
+    }
+  }
+
+  const statusMap = (rows: any[], keys: string[]) =>
+    Object.fromEntries(keys.map((key) => [key, count(rows.find((row) => row.status === key)?.value)]));
+
+  return {
+    summary,
+    previous,
+    bucket,
+    series: [...byBucket.values()],
+    breakdowns: {
+      interviewsByStatus: statusMap(interviewStatus.rows, ["created", "in_progress", "completed"]),
+      jobsByStatus: statusMap(jobStatus.rows, ["applied", "interviewed", "offered", "rejected"]),
+    },
   };
 }
 

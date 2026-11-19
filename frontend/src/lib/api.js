@@ -202,8 +202,8 @@ export async function downloadUsageCsv(rangeOrOptions = "this_month") {
   return downloadCsv(`/usage/export?${rangeQuery(rangeOrOptions)}`, "usage.csv");
 }
 
-export function getAdminStats() {
-  return request("/admin/stats");
+export function getAdminStats(rangeOrOptions = "this_week") {
+  return request(`/admin/stats?${rangeQuery(rangeOrOptions)}`);
 }
 
 export function listAdminUsers() {
