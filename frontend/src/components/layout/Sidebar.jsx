@@ -1,19 +1,45 @@
-import { NavLink, useNavigate } from "react-router-dom";
-import { Briefcase, IdCard, LayoutDashboard, LogOut, MessageSquare, Mic, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import {
+  Briefcase,
+  IdCard,
+  LayoutDashboard,
+  MessageSquare,
+  Mic,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Shield,
+  SlidersHorizontal,
+  UserRound,
+  Users,
+  X,
+} from "lucide-react";
 import { useAuth } from "../../context/AuthContext.jsx";
+import AccountMenu from "./AccountMenu.jsx";
 
 const NAV_ITEMS = [
-  { to: "/progress", label: "Dashboard", icon: LayoutDashboard },
-  { to: "/dashboard", label: "Interviews", icon: MessageSquare },
+  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { to: "/interviews", label: "Interviews", icon: MessageSquare, end: true },
   { to: "/applied-jobs", label: "Applied Jobs", icon: Briefcase },
   { to: "/job-profile", label: "Job Profile", icon: IdCard },
+];
+
+const ADMIN_NAV_ITEMS = [
+  { to: "/admin", label: "Admin Dashboard", icon: LayoutDashboard, end: true },
+  { to: "/admin/users", label: "Users", icon: Users },
+  { to: "/admin/models", label: "Manage models", icon: SlidersHorizontal },
 ];
 
 const APP_NAME = "JobReady";
 
 export default function Sidebar({ collapsed = false, onToggleCollapse, onNavigate, onClose }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, logout } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const adminMode = location.pathname === "/admin" || location.pathname.startsWith("/admin/");
+  const navItems = isAdmin && adminMode ? ADMIN_NAV_ITEMS : NAV_ITEMS;
+  const modeLabel = adminMode ? "Switch to User mode" : "Switch to Admin mode";
+  const ModeIcon = adminMode ? UserRound : Shield;
 
   async function handleLogout() {
     await logout();
@@ -45,10 +71,11 @@ export default function Sidebar({ collapsed = false, onToggleCollapse, onNavigat
       {/* Nav */}
       <nav className={`mt-6 flex-1 space-y-1 ${collapsed ? "px-2" : "px-3"}`}>
         {!collapsed && <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-600">Menu</p>}
-        {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+        {navItems.map(({ to, label, icon: Icon, end }) => (
           <NavLink
             key={to}
             to={to}
+            end={end}
             onClick={onNavigate}
             title={collapsed ? label : undefined}
             className={({ isActive }) =>
@@ -75,6 +102,24 @@ export default function Sidebar({ collapsed = false, onToggleCollapse, onNavigat
         ))}
       </nav>
 
+      {isAdmin && (
+        <div className={`border-t border-slate-800/80 pt-2 ${collapsed ? "px-2" : "px-3"}`}>
+          <NavLink
+            to={adminMode ? "/dashboard" : "/admin"}
+            onClick={onNavigate}
+            title={modeLabel}
+            className={`group flex items-center rounded-xl text-sm font-medium text-amber-200/90 transition hover:bg-slate-800/70 hover:text-amber-100 ${
+              collapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2.5"
+            }`}
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-300">
+              <ModeIcon className="h-4 w-4" />
+            </span>
+            {!collapsed && modeLabel}
+          </NavLink>
+        </div>
+      )}
+
       {/* Collapse toggle (desktop only) */}
       {onToggleCollapse && (
         <div className={`hidden border-t border-slate-800/80 py-2 lg:flex ${collapsed ? "justify-center" : "justify-end px-3"}`}>
@@ -89,28 +134,8 @@ export default function Sidebar({ collapsed = false, onToggleCollapse, onNavigat
         </div>
       )}
 
-      {/* User / logout */}
       <div className={`border-t border-slate-800/80 ${collapsed ? "p-2" : "p-4"}`}>
-        <div className={`flex items-center gap-3 rounded-xl py-2 ${collapsed ? "flex-col gap-2 px-0" : "px-2"}`}>
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-800 text-sm font-semibold text-slate-200">
-            {user?.name?.[0]?.toUpperCase() || "U"}
-          </div>
-          {!collapsed && (
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-white">{user?.name || "Guest"}</p>
-              <p className="truncate text-xs text-slate-500">{user?.email || ""}</p>
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={handleLogout}
-            title="Log out"
-            aria-label="Log out"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition hover:bg-red-500/10 hover:text-red-300"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
-        </div>
+        <AccountMenu collapsed={collapsed} user={user} onLogout={handleLogout} onNavigate={onNavigate} flyout={!onClose} />
       </div>
     </div>
   );
